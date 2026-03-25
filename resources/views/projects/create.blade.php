@@ -1,0 +1,166 @@
+@extends('layouts.app', ['title' => 'Create Project'])
+
+@section('content')
+    <div class="card" style="max-width:760px;">
+        <h2>Create Project</h2>
+        <form method="POST" action="{{ route('projects.store') }}">
+            @csrf
+            <label>Project Name</label>
+            <input name="name" value="{{ old('name') }}" required>
+
+            <label>Repository Full Name (owner/repo)</label>
+            <select id="repository_select">
+                <option value="">-- Select from GitHub repos --</option>
+                @foreach ($repositories as $repo)
+                    <option value="{{ $repo['full_name'] }}" @selected(old('repository_full_name') === $repo['full_name'])>
+                        {{ $repo['full_name'] }}
+                    </option>
+                @endforeach
+            </select>
+            <input id="repository_full_name" name="repository_full_name" value="{{ old('repository_full_name') }}" placeholder="or enter manually: owner/repo">
+            <div class="muted" id="branch_status"></div>
+
+            <label>Description</label>
+            <textarea name="description" rows="4">{{ old('description') }}</textarea>
+
+            <h3>Environments</h3>
+            <div id="env-list">
+                @foreach ($environmentRows as $idx => $env)
+                    <div class="card env-row" style="margin-bottom:10px;">
+                        <div class="row">
+                            <div style="flex:1;">
+                                <label>Environment Name</label>
+                                <input name="environments[{{ $idx }}][name]" value="{{ $env['name'] ?? '' }}" required>
+                            </div>
+                            <div style="flex:1;">
+                                <label>Branch</label>
+                                <select class="branch-field" name="environments[{{ $idx }}][branch]" data-current="{{ $env['branch'] ?? '' }}" required>
+                                    <option value="{{ $env['branch'] ?? '' }}">{{ $env['branch'] ?? 'Select branch' }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label>Jenkins Job Name (optional)</label>
+                        <input name="environments[{{ $idx }}][jenkins_job]" value="{{ $env['jenkins_job'] ?? '' }}">
+                        <div class="row">
+                            <div style="flex:1;">
+                                <label>Server Host (optional)</label>
+                                <input name="environments[{{ $idx }}][server_host]" value="{{ $env['server_host'] ?? '' }}">
+                            </div>
+                            <div style="flex:1;">
+                                <label>Server Path (optional)</label>
+                                <input name="environments[{{ $idx }}][server_path]" value="{{ $env['server_path'] ?? '' }}">
+                            </div>
+                        </div>
+                        <label>Deploy Command (optional)</label>
+                        <input name="environments[{{ $idx }}][deploy_command]" value="{{ $env['deploy_command'] ?? '' }}" placeholder="ssh user@host 'cd /path && git pull && npm run build'">
+                    </div>
+                @endforeach
+            </div>
+            <button class="btn secondary" type="button" id="add-env">+ Add Environment</button>
+            @if ($errors->any()) <div class="muted" style="color:#b91c1c;">{{ $errors->first() }}</div> @endif
+            <br><br>
+            <button type="submit">Create Project</button>
+        </form>
+    </div>
+    <script>
+        (function() {
+            const list = document.getElementById('env-list');
+            const btn = document.getElementById('add-env');
+            btn.addEventListener('click', () => {
+                const idx = list.querySelectorAll('.env-row').length;
+                const box = document.createElement('div');
+                box.className = 'card env-row';
+                box.style.marginBottom = '10px';
+                box.innerHTML = `
+                    <div class="row">
+                        <div style="flex:1;">
+                            <label>Environment Name</label>
+                            <input name="environments[${idx}][name]" required>
+                        </div>
+                        <div style="flex:1;">
+                            <label>Branch</label>
+                            <select class="branch-field" name="environments[${idx}][branch]" required>
+                                <option value="">Select branch</option>
+                            </select>
+                        </div>
+                    </div>
+                    <label>Jenkins Job Name (optional)</label>
+                    <input name="environments[${idx}][jenkins_job]">
+                    <div class="row">
+                        <div style="flex:1;">
+                            <label>Server Host (optional)</label>
+                            <input name="environments[${idx}][server_host]">
+                        </div>
+                        <div style="flex:1;">
+                            <label>Server Path (optional)</label>
+                            <input name="environments[${idx}][server_path]">
+                        </div>
+                    </div>
+                    <label>Deploy Command (optional)</label>
+                    <input name="environments[${idx}][deploy_command]" placeholder="ssh user@host 'cd /path && git pull && npm run build'">
+                `;
+                list.appendChild(box);
+            });
+
+            const repoSelect = document.getElementById('repository_select');
+            const repoInput = document.getElementById('repository_full_name');
+            const status = document.getElementById('branch_status');
+
+            repoSelect.addEventListener('change', () => {
+                if (repoSelect.value) {
+                    repoInput.value = repoSelect.value;
+                    loadBranches(repoSelect.value);
+                }
+            });
+
+            repoInput.addEventListener('change', () => {
+                if (repoInput.value) {
+                    loadBranches(repoInput.value);
+                }
+            });
+
+            async function loadBranches(repo) {
+                status.textContent = 'Loading branches...';
+                try {
+                    const res = await fetch(`{{ route('projects.branches') }}?repository=${encodeURIComponent(repo)}`);
+                    const data = await res.json();
+                    applyBranchesToFields(data.data || []);
+                    status.textContent = (data.data || []).length
+                        ? `Loaded ${(data.data || []).length} branches from ${repo}.`
+                        : 'No branches found for this repository.';
+                } catch (e) {
+                    status.textContent = 'Failed to load branches.';
+                }
+            }
+
+            if (repoInput.value) {
+                loadBranches(repoInput.value);
+            }
+
+            function applyBranchesToFields(branches) {
+                document.querySelectorAll('.branch-field').forEach((field) => {
+                    const current = field.value || field.getAttribute('data-current') || '';
+                    field.innerHTML = '<option value="">Select branch</option>';
+
+                    branches.forEach((b) => {
+                        const opt = document.createElement('option');
+                        opt.value = b.name;
+                        opt.textContent = b.name;
+                        if (b.name === current) {
+                            opt.selected = true;
+                        }
+                        field.appendChild(opt);
+                    });
+
+                    if (current && !branches.some((b) => b.name === current)) {
+                        const custom = document.createElement('option');
+                        custom.value = current;
+                        custom.textContent = current;
+                        custom.selected = true;
+                        field.appendChild(custom);
+                    }
+                });
+            }
+        })();
+    </script>
+@endsection
