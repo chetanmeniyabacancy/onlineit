@@ -91,8 +91,7 @@ class GitHubService
         string $branch,
         string $stagingBranch,
         string $productionBranch
-    ): array
-    {
+    ): array {
         $path = '.github/workflows/ai-website-edit.yml';
         $workflowTemplate = <<<'YAML'
 name: AI Website Edit Pipeline
@@ -188,6 +187,27 @@ YAML;
         ];
     }
 
+    public function listTree(User $user, string $fullName, string $branch): array
+    {
+        $response = $this->client($user)
+            ->get('/repos/'.$this->encodeFullName($fullName).'/git/trees/'.rawurlencode($branch), [
+                'recursive' => 1,
+            ])
+            ->throw()
+            ->json();
+
+        return collect((array) ($response['tree'] ?? []))
+            ->filter(fn (array $item) => ($item['type'] ?? '') === 'blob')
+            ->map(fn (array $item) => [
+                'path' => (string) ($item['path'] ?? ''),
+                'sha' => (string) ($item['sha'] ?? ''),
+                'size' => (int) ($item['size'] ?? 0),
+            ])
+            ->filter(fn (array $item) => $item['path'] !== '')
+            ->values()
+            ->all();
+    }
+
     public function putFile(
         User $user,
         string $fullName,
@@ -223,6 +243,106 @@ YAML;
             ->json();
     }
 
+    /**
+     * @param  array<int, array{path:string, content:string}>  $files
+     */
+    public function commitFiles(
+        User $user,
+        string $fullName,
+        array $files,
+        string $message,
+        string $branch
+    ): array {
+        if ($files === []) {
+            throw new RuntimeException('No staged files to commit.');
+        }
+
+        $encodedRepo = $this->encodeFullName($fullName);
+        $encodedRefBranch = $this->encodeRefBranch($branch);
+
+        $ref = $this->client($user)
+            ->get('/repos/'.$encodedRepo.'/git/refs/heads/'.$encodedRefBranch)
+            ->throw()
+            ->json();
+
+        $baseCommitSha = (string) ($ref['object']['sha'] ?? '');
+        if ($baseCommitSha === '') {
+            throw new RuntimeException('Could not resolve branch head commit.');
+        }
+
+        $baseCommit = $this->client($user)
+            ->get('/repos/'.$encodedRepo.'/git/commits/'.$baseCommitSha)
+            ->throw()
+            ->json();
+
+        $baseTreeSha = (string) ($baseCommit['tree']['sha'] ?? '');
+        if ($baseTreeSha === '') {
+            throw new RuntimeException('Could not resolve base tree.');
+        }
+
+        $treeEntries = [];
+        foreach ($files as $file) {
+            $blob = $this->client($user)
+                ->post('/repos/'.$encodedRepo.'/git/blobs', [
+                    'content' => (string) ($file['content'] ?? ''),
+                    'encoding' => 'utf-8',
+                ])
+                ->throw()
+                ->json();
+
+            $blobSha = (string) ($blob['sha'] ?? '');
+            if ($blobSha === '') {
+                throw new RuntimeException('Failed to create blob for '.$file['path']);
+            }
+
+            $treeEntries[] = [
+                'path' => (string) ($file['path'] ?? ''),
+                'mode' => '100644',
+                'type' => 'blob',
+                'sha' => $blobSha,
+            ];
+        }
+
+        $newTree = $this->client($user)
+            ->post('/repos/'.$encodedRepo.'/git/trees', [
+                'base_tree' => $baseTreeSha,
+                'tree' => $treeEntries,
+            ])
+            ->throw()
+            ->json();
+
+        $newTreeSha = (string) ($newTree['sha'] ?? '');
+        if ($newTreeSha === '') {
+            throw new RuntimeException('Could not create commit tree.');
+        }
+
+        $newCommit = $this->client($user)
+            ->post('/repos/'.$encodedRepo.'/git/commits', [
+                'message' => $message,
+                'tree' => $newTreeSha,
+                'parents' => [$baseCommitSha],
+            ])
+            ->throw()
+            ->json();
+
+        $newCommitSha = (string) ($newCommit['sha'] ?? '');
+        if ($newCommitSha === '') {
+            throw new RuntimeException('Could not create commit.');
+        }
+
+        $this->client($user)
+            ->patch('/repos/'.$encodedRepo.'/git/refs/heads/'.$encodedRefBranch, [
+                'sha' => $newCommitSha,
+                'force' => false,
+            ])
+            ->throw();
+
+        return [
+            'commit_sha' => $newCommitSha,
+            'html_url' => 'https://github.com/'.$fullName.'/commit/'.$newCommitSha,
+        ];
+    }
+
     private function encodeFullName(string $fullName): string
     {
         return Str::of($fullName)->explode('/')->map(fn (string $segment) => rawurlencode($segment))->implode('/');
@@ -231,5 +351,10 @@ YAML;
     private function encodePath(string $path): string
     {
         return Str::of($path)->explode('/')->map(fn (string $segment) => rawurlencode($segment))->implode('/');
+    }
+
+    private function encodeRefBranch(string $branch): string
+    {
+        return str_replace('%2F', '/', rawurlencode($branch));
     }
 }

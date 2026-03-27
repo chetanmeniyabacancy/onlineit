@@ -56,6 +56,11 @@ class Project extends Model
             [
                 'name' => 'staging',
                 'branch' => $this->staging_branch,
+                'deploy_provider' => 'jenkins',
+                'vercel_project_id' => null,
+                'vercel_team_id' => null,
+                'render_owner_id' => null,
+                'render_service_id' => null,
                 'jenkins_job' => $this->jenkins_job_staging,
                 'server_host' => null,
                 'server_path' => null,
@@ -64,6 +69,11 @@ class Project extends Model
             [
                 'name' => 'production',
                 'branch' => $this->production_branch,
+                'deploy_provider' => 'jenkins',
+                'vercel_project_id' => null,
+                'vercel_team_id' => null,
+                'render_owner_id' => null,
+                'render_service_id' => null,
                 'jenkins_job' => $this->jenkins_job_production,
                 'server_host' => null,
                 'server_path' => null,

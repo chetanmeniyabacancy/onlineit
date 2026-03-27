@@ -39,6 +39,8 @@ return [
         'client_id' => env('GITHUB_CLIENT_ID'),
         'client_secret' => env('GITHUB_CLIENT_SECRET'),
         'redirect' => env('GITHUB_REDIRECT_URI'),
+        /** Absolute path to a local clone on this server — optional mirror for Stage → git add (other editors on same machine). */
+        'editor_clone_path' => env('GITHUB_EDITOR_CLONE_PATH'),
     ],
 
     'anthropic' => [
@@ -50,6 +52,23 @@ return [
         'url' => env('JENKINS_URL'),
         'username' => env('JENKINS_USERNAME'),
         'api_token' => env('JENKINS_API_TOKEN'),
+    ],
+
+    'vercel' => [
+        'token' => env('VERCEL_TOKEN'),
+        'team_id' => env('VERCEL_TEAM_ID'),
+        'project_id' => env('VERCEL_PROJECT_ID'),
+    ],
+
+    'render' => [
+        'api_key' => env('RENDER_API_KEY'),
+        'owner_id' => env('RENDER_OWNER_ID'),
+        'service_id' => env('RENDER_SERVICE_ID'),
+        'region' => env('RENDER_REGION', 'oregon'),
+        'plan' => env('RENDER_PLAN', 'free'),
+        'runtime' => env('RENDER_RUNTIME', 'php'),
+        'build_command' => env('RENDER_BUILD_COMMAND', 'composer install --no-interaction --prefer-dist --optimize-autoloader'),
+        'start_command' => env('RENDER_START_COMMAND', 'php -S 0.0.0.0:$PORT -t public'),
     ],
 
 ];
